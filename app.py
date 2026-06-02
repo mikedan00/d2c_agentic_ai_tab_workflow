@@ -39,9 +39,23 @@ def _manual_urls_from_text(text: str) -> list[str]:
 
 
 def get_context() -> AnalysisContext:
+    # Streamlit은 위젯 생성 이후 동일 key의 session_state 값을 직접 수정하면
+    # StreamlitAPIException을 발생시킵니다.
+    # 사이드바 입력(company/product)과 탭 입력(company_tab/product_tab)을
+    # 서로 직접 덮어쓰지 않고, 실행 시점에 우선순위로 병합합니다.
+    company = (
+        st.session_state.get("company_tab")
+        or st.session_state.get("company")
+        or ""
+    ).strip()
+    product = (
+        st.session_state.get("product_tab")
+        or st.session_state.get("product")
+        or ""
+    ).strip()
     return AnalysisContext(
-        company=st.session_state.get("company", "").strip(),
-        product=st.session_state.get("product", "").strip(),
+        company=company,
+        product=product,
         manual_d2c_urls=_manual_urls_from_text(st.session_state.get("manual_d2c_urls", "")),
         use_live_web=bool(st.session_state.get("use_live_web", True)),
     )
@@ -165,13 +179,24 @@ with tab1:
     st.subheader("1. 질문/요청 : 자연어로 질문")
     c1, c2 = st.columns(2)
     with c1:
-        st.text_input("회사명", value=st.session_state.get("company", ""), key="company_tab")
+        st.text_input(
+            "회사명",
+            value=st.session_state.get("company", ""),
+            key="company_tab",
+            placeholder="예: 삼성전자, 애플, Apple",
+        )
     with c2:
-        st.text_input("제품명", value=st.session_state.get("product", ""), key="product_tab")
-    if st.session_state.get("company_tab") != st.session_state.get("company"):
-        st.session_state["company"] = st.session_state.get("company_tab", "")
-    if st.session_state.get("product_tab") != st.session_state.get("product"):
-        st.session_state["product"] = st.session_state.get("product_tab", "")
+        st.text_input(
+            "제품명",
+            value=st.session_state.get("product", ""),
+            key="product_tab",
+            placeholder="예: Galaxy S, iPhone, TV",
+        )
+    active_context = get_context()
+    st.caption(
+        f"현재 분석 대상: 회사=`{active_context.company or '미입력'}` / "
+        f"제품=`{active_context.product or '미입력'}`"
+    )
 
     st.session_state["question"] = st.text_area(
         "분석하고 싶은 D2C 비즈니스 질문을 입력하세요.",

@@ -38,6 +38,59 @@ def _manual_urls_from_text(text: str) -> list[str]:
     return urls
 
 
+def _period_from_state() -> tuple[str, str]:
+    period = st.session_state.get("analysis_period")
+    if isinstance(period, (list, tuple)) and len(period) == 2:
+        return str(period[0]), str(period[1])
+    return "", ""
+
+
+def apply_analysis_filters(df: pd.DataFrame, ctx: AnalysisContext) -> tuple[pd.DataFrame, dict[str, Any]]:
+    out = df.copy()
+    out["date"] = pd.to_datetime(out["date"])
+    source_rows = len(out)
+    if ctx.period_start:
+        out = out[out["date"] >= pd.to_datetime(ctx.period_start)]
+    if ctx.period_end:
+        out = out[out["date"] <= pd.to_datetime(ctx.period_end)]
+    company_match = False
+    if ctx.company and "company" in out.columns:
+        mask = out["company"].astype(str).str.contains(ctx.company, case=False, na=False, regex=False)
+        if mask.any():
+            out = out[mask].copy()
+            company_match = True
+    product_match = False
+    if ctx.product and "product" in out.columns:
+        mask = out["product"].astype(str).str.contains(ctx.product, case=False, na=False, regex=False)
+        if mask.any():
+            out = out[mask].copy()
+            product_match = True
+    meta = {
+        "source_rows": source_rows,
+        "filtered_rows": len(out),
+        "company_match": company_match,
+        "product_match": product_match,
+        "period_start": out["date"].min().strftime("%Y-%m-%d") if not out.empty else ctx.period_start,
+        "period_end": out["date"].max().strftime("%Y-%m-%d") if not out.empty else ctx.period_end,
+        "period_days": int(out["date"].dt.date.nunique()) if not out.empty else 0,
+    }
+    return out, meta
+
+
+def calculate_kpis(df: pd.DataFrame) -> dict[str, float]:
+    revenue = float(df["revenue"].sum()) if not df.empty else 0.0
+    orders = float(df["orders"].sum()) if not df.empty else 0.0
+    visits = float(df["visits"].sum()) if not df.empty else 0.0
+    ad_spend = float(df["ad_spend"].sum()) if not df.empty else 0.0
+    return {
+        "revenue": revenue,
+        "orders": orders,
+        "cvr": 0.0 if visits == 0 else orders / visits,
+        "roas": 0.0 if ad_spend == 0 else revenue / ad_spend,
+        "ad_spend": ad_spend,
+    }
+
+
 def get_context() -> AnalysisContext:
     # Streamlit은 위젯 생성 이후 동일 key의 session_state 값을 직접 수정하면
     # StreamlitAPIException을 발생시킵니다.
@@ -53,9 +106,12 @@ def get_context() -> AnalysisContext:
         or st.session_state.get("product")
         or ""
     ).strip()
+    period_start, period_end = _period_from_state()
     return AnalysisContext(
         company=company,
         product=product,
+        period_start=period_start,
+        period_end=period_end,
         manual_d2c_urls=_manual_urls_from_text(st.session_state.get("manual_d2c_urls", "")),
         use_live_web=bool(st.session_state.get("use_live_web", True)),
     )
@@ -125,13 +181,29 @@ with st.sidebar:
     st.checkbox("D2C 사이트/프로모션 웹 수집 사용", value=True, key="use_live_web")
 
     st.subheader("📁 데이터 업로드")
-    st.caption("기본 CSV는 Demo Product A/B 익명 샘플입니다. 실제 회사/제품 분석은 사내 D2C CSV 업로드 후 수행하세요.")
     sales_uploader = st.file_uploader("D2C Sales CSV", type=["csv"], key="sales_csv")
     comp_uploader = st.file_uploader("Competitor Promo CSV", type=["csv"], key="comp_csv")
     if sales_uploader:
         st.session_state["uploaded_sales_bytes"] = sales_uploader.getvalue()
     if comp_uploader:
         st.session_state["uploaded_comp_bytes"] = comp_uploader.getvalue()
+
+    try:
+        _sales_for_period = pd.read_csv(get_paths()[0])
+        _sales_for_period["date"] = pd.to_datetime(_sales_for_period["date"])
+        _min_date = _sales_for_period["date"].min().date()
+        _max_date = _sales_for_period["date"].max().date()
+        st.date_input(
+            "분석 기간",
+            value=(_min_date, _max_date),
+            min_value=_min_date,
+            max_value=_max_date,
+            key="analysis_period",
+            help="이 기간으로 상단 KPI, 분석 Agent, 시나리오 Agent가 모두 계산됩니다.",
+        )
+        st.caption(f"현재 CSV 전체 기간: {_min_date} ~ {_max_date}")
+    except Exception as exc:
+        st.warning(f"기간 필터를 초기화하지 못했습니다: {exc}")
 
     if st.button("전체 워크플로우 실행", type="primary", use_container_width=True):
         run_full_workflow()
@@ -144,17 +216,30 @@ sales_path, comp_path = get_paths()
 sales = pd.read_csv(sales_path)
 sales["date"] = pd.to_datetime(sales["date"])
 
-st.warning(
-    "기본 제공 데이터는 특정 실회사/실제품 매출이 아닌 Demo Product A/B 익명 샘플입니다. "
-    "회사명/제품명을 입력해도 실제 성과 수치는 업로드한 CSV에 해당 제품명이 있을 때만 실제 제품 기준으로 계산됩니다.",
-    icon="⚠️",
+active_context_for_kpi = get_context()
+filtered_sales, filter_meta = apply_analysis_filters(sales, active_context_for_kpi)
+kpis = calculate_kpis(filtered_sales)
+
+st.caption(
+    f"현재 KPI 계산 기준: 기간 {filter_meta['period_start']} ~ {filter_meta['period_end']} "
+    f"({filter_meta['period_days']}일), 행 {filter_meta['filtered_rows']}/{filter_meta['source_rows']}건"
 )
+if active_context_for_kpi.company and "company_match" in filter_meta and not filter_meta["company_match"]:
+    st.info(
+        f"입력 회사명 '{active_context_for_kpi.company}'가 현재 CSV의 company 컬럼에서 발견되지 않아, "
+        "회사 필터 없이 선택 기간 데이터 기준으로 KPI를 표시합니다."
+    )
+if active_context_for_kpi.product and not filter_meta["product_match"]:
+    st.info(
+        f"입력 제품명 '{active_context_for_kpi.product}'가 현재 CSV의 product 컬럼에서 발견되지 않아, "
+        "제품 필터 없이 선택 기간 데이터 기준으로 KPI를 표시합니다."
+    )
 
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Revenue", f"{sales['revenue'].sum():,.0f}원")
-m2.metric("Orders", f"{sales['orders'].sum():,.0f}")
-m3.metric("CVR", f"{sales['orders'].sum() / sales['visits'].sum():.2%}")
-m4.metric("ROAS", f"{sales['revenue'].sum() / sales['ad_spend'].sum():.2f}")
+m1.metric("Revenue", f"{kpis['revenue']:,.0f}원")
+m2.metric("Orders", f"{kpis['orders']:,.0f}")
+m3.metric("CVR", f"{kpis['cvr']:.2%}")
+m4.metric("ROAS", f"{kpis['roas']:.2f}")
 
 arch = Path("assets/d2c_agentic_ai_architecture.svg")
 if arch.exists():
@@ -166,7 +251,8 @@ st.session_state.setdefault(
     "최근 D2C 매출과 ROAS를 분석하고 경쟁사 프로모션을 고려한 다음 주 액션을 제안해줘",
 )
 
-tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+tab0, tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+    "0. 데모 데이터/CSV 양식",
     "1. 질문/요청",
     "2. D2C 사이트/프로모션 수집",
     "3. 데이터검색",
@@ -174,6 +260,106 @@ tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "5. 인사이트/액션 제안",
     "6. 보고서 자동화",
 ])
+
+with tab0:
+    st.subheader("0. 데모 데이터/CSV 양식")
+    st.warning(
+        "기본 제공 데이터는 특정 실회사/실제품 매출이 아닌 Demo Product A/B 익명 샘플입니다. "
+        "회사명/제품명을 입력해도 실제 성과 수치는 업로드한 CSV에 해당 제품명이 있을 때만 실제 제품 기준으로 계산됩니다.",
+        icon="⚠️",
+    )
+    st.markdown(
+        "실제 분석을 하려면 아래 샘플 CSV 양식에 맞춰 사내 D2C Sales 데이터와 "
+        "Competitor Promo 데이터를 작성한 뒤, 왼쪽 사이드바의 데이터 업로드 영역에 업로드하세요."
+    )
+
+    sales_sample_path = DATA_DIR / "sample_d2c_sales.csv"
+    comp_sample_path = DATA_DIR / "competitor_promos.csv"
+    sales_template_path = DATA_DIR / "template_d2c_sales.csv"
+    comp_template_path = DATA_DIR / "template_competitor_promos.csv"
+
+    st.markdown("### D2C Sales CSV 필수/권장 컬럼")
+    sales_schema = pd.DataFrame([
+        {"column": "date", "required": "Y", "description": "성과 일자, YYYY-MM-DD"},
+        {"column": "company", "required": "권장", "description": "분석 대상 회사명. 예: Samsung Electronics, Apple"},
+        {"column": "channel", "required": "Y", "description": "판매 채널. 예: owned_shop, marketplace, app"},
+        {"column": "product", "required": "Y", "description": "제품명. 사용자가 입력한 제품명과 매칭되는 기준"},
+        {"column": "category", "required": "권장", "description": "제품 카테고리. 예: smartphone, wearable, TV"},
+        {"column": "revenue", "required": "Y", "description": "매출 금액"},
+        {"column": "orders", "required": "Y", "description": "주문 수"},
+        {"column": "visits", "required": "Y", "description": "방문 수. CVR = orders / visits"},
+        {"column": "ad_spend", "required": "Y", "description": "광고비. ROAS = revenue / ad_spend"},
+        {"column": "discount_rate", "required": "권장", "description": "할인율. 10%면 0.10"},
+        {"column": "stockout_flag", "required": "권장", "description": "재고 부족 여부. 1=재고 부족, 0=정상"},
+        {"column": "region", "required": "권장", "description": "국가/지역 코드. 예: KR, US"},
+    ])
+    st.dataframe(sales_schema, use_container_width=True, hide_index=True)
+    sales_df = pd.read_csv(sales_sample_path)
+    st.markdown("**D2C Sales 샘플 미리보기**")
+    st.dataframe(sales_df.head(10), use_container_width=True)
+
+    c1, c2 = st.columns(2)
+    with c1:
+        st.download_button(
+            "샘플 D2C Sales CSV 다운로드",
+            data=sales_sample_path.read_bytes(),
+            file_name="sample_d2c_sales.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+    with c2:
+        st.download_button(
+            "입력용 D2C Sales 템플릿 다운로드",
+            data=sales_template_path.read_bytes(),
+            file_name="template_d2c_sales.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+    st.markdown("### Competitor Promo CSV 필수/권장 컬럼")
+    comp_schema = pd.DataFrame([
+        {"column": "date", "required": "Y", "description": "경쟁사 프로모션 관측 일자, YYYY-MM-DD"},
+        {"column": "company", "required": "권장", "description": "내부 분석 대상 회사명"},
+        {"column": "competitor", "required": "Y", "description": "경쟁사명"},
+        {"column": "product_category", "required": "Y", "description": "경쟁 프로모션 대상 카테고리"},
+        {"column": "product", "required": "권장", "description": "경쟁 프로모션 관련 제품명"},
+        {"column": "price_index", "required": "권장", "description": "자사 기준 가격 지수. 1보다 낮으면 상대적으로 저가"},
+        {"column": "promo_type", "required": "Y", "description": "coupon, flash_sale, bundle, trade_in, none 등"},
+        {"column": "discount_rate", "required": "권장", "description": "경쟁사 추정 할인율"},
+        {"column": "estimated_media_pressure", "required": "Y", "description": "low, medium, high"},
+        {"column": "promo_url", "required": "선택", "description": "프로모션 URL"},
+        {"column": "note", "required": "선택", "description": "관찰 메모"},
+    ])
+    st.dataframe(comp_schema, use_container_width=True, hide_index=True)
+    comp_df = pd.read_csv(comp_sample_path)
+    st.markdown("**Competitor Promo 샘플 미리보기**")
+    st.dataframe(comp_df.head(10), use_container_width=True)
+
+    c3, c4 = st.columns(2)
+    with c3:
+        st.download_button(
+            "샘플 Competitor Promo CSV 다운로드",
+            data=comp_sample_path.read_bytes(),
+            file_name="sample_competitor_promos.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+    with c4:
+        st.download_button(
+            "입력용 Competitor Promo 템플릿 다운로드",
+            data=comp_template_path.read_bytes(),
+            file_name="template_competitor_promos.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+    st.markdown("### 업로드 방법")
+    st.markdown(
+        "1. 위 CSV 양식을 다운로드합니다.\n"
+        "2. `company`, `product`, `date`, `revenue`, `orders`, `visits`, `ad_spend` 등을 실제 데이터로 교체합니다.\n"
+        "3. 왼쪽 사이드바의 `D2C Sales CSV`, `Competitor Promo CSV`에 업로드합니다.\n"
+        "4. 분석 기간과 회사명/제품명을 입력한 뒤 1~6단계를 순차 실행합니다."
+    )
 
 with tab1:
     st.subheader("1. 질문/요청 : 자연어로 질문")
@@ -212,7 +398,6 @@ with tab1:
         st.caption("질문을 업무 단위로 분해하고, 그래프 메모리에서 추천 흐름을 조회합니다.")
     if "request_stage" in st.session_state:
         req = st.session_state["request_stage"]
-        st.info(req.get("demo_data_notice", ""))
         st.markdown("**분석 대상**")
         st.json(req.get("context", {}))
         st.markdown("**분해된 업무 흐름**")
@@ -249,8 +434,11 @@ with tab2:
 
 with tab3:
     st.subheader("3. 데이터검색 : RAG 기반 데이터 탐색")
-    fig = px.line(sales, x="date", y="revenue", color="product", markers=True, title="Product Revenue Trend")
-    st.plotly_chart(fig, use_container_width=True)
+    if filtered_sales.empty:
+        st.warning("선택한 기간/제품 조건에 해당하는 매출 데이터가 없습니다.")
+    else:
+        fig = px.line(filtered_sales, x="date", y="revenue", color="product", markers=True, title="Filtered Product Revenue Trend")
+        st.plotly_chart(fig, use_container_width=True)
     if st.button("RAG 검색 실행", type="primary"):
         orchestrator = get_orchestrator()
         if "request_stage" not in st.session_state:

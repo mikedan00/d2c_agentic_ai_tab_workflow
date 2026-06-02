@@ -17,8 +17,6 @@ def generate_word_report(result: dict[str, Any], path: Path | None = None) -> Pa
     ctx = result.get("context", {})
     if ctx:
         doc.add_paragraph(f"분석 대상: 회사={ctx.get('company', '') or '미지정'} / 제품={ctx.get('product', '') or '미지정'}")
-    if result.get("demo_data_notice"):
-        doc.add_paragraph("주의: " + result["demo_data_notice"])
     doc.add_heading("최종 답변", level=2)
     doc.add_paragraph(result["final_answer"])
     doc.add_heading("실행 액션", level=2)

@@ -138,3 +138,16 @@ date,channel,product,revenue,orders,visits,ad_spend,discount_rate,stockout_flag,
 - Tableau/KNOX Teams: Webhook adapter, Embedding API, 메시지 알림 Agent 추가 가능
 - LLMOps: trace 저장, prompt versioning, evaluation dataset, human feedback loop 추가 가능
 - 강화학습: 현재 graph weight 기반 reinforcement → reward model/trajectory optimization으로 확장 가능
+
+## 데모 데이터/CSV 양식 탭
+
+이번 버전은 Streamlit 상단에 `0. 데모 데이터/CSV 양식` 탭을 추가했습니다.
+
+이 탭에서 다음 파일을 다운로드할 수 있습니다.
+
+- `sample_d2c_sales.csv`: Demo Company / Demo Product A/B 기준의 익명 D2C Sales 샘플 데이터
+- `template_d2c_sales.csv`: 실제 회사/제품 데이터를 입력하기 위한 최소 양식
+- `sample_competitor_promos.csv`: 익명 경쟁사 프로모션 샘플 데이터
+- `template_competitor_promos.csv`: 실제 경쟁사 프로모션 데이터를 입력하기 위한 최소 양식
+
+실제 분석은 사이드바에서 위 양식에 맞춘 CSV를 업로드한 뒤 수행합니다. 회사명/제품명 필터는 업로드 CSV의 `company`, `product` 컬럼에 해당 값이 존재할 때만 적용됩니다.

@@ -13,21 +13,28 @@
       <attribute id="2" title="fail_count" type="long" />
     </attributes>
     <nodes>
+      <node id="market_event_agent::d2c_사이트/프로모션_수집" label="D2C 사이트/프로모션 수집">
+        <attvalues>
+          <attvalue for="0" value="market_event_agent" />
+          <attvalue for="1" value="0" />
+          <attvalue for="2" value="3" />
+        </attvalues>
+      </node>
       <node id="search_agent::rag_데이터검색" label="RAG 데이터검색">
         <attvalues>
           <attvalue for="0" value="search_agent" />
-          <attvalue for="1" value="12" />
+          <attvalue for="1" value="3" />
           <attvalue for="2" value="0" />
         </attvalues>
       </node>
       <node id="analysis_agent::d2c_kpi_분석" label="D2C KPI 분석">
         <attvalues>
           <attvalue for="0" value="analysis_agent" />
-          <attvalue for="1" value="12" />
+          <attvalue for="1" value="3" />
           <attvalue for="2" value="0" />
         </attvalues>
       </node>
-      <node id="scenario_agent::프로모션_시나리오" label="프로모션 시나리오">
+      <node id="scenario_agent::프로모션/경쟁_대응_시나리오" label="프로모션/경쟁 대응 시나리오">
         <attvalues>
           <attvalue for="0" value="scenario_agent" />
           <attvalue for="1" value="3" />
@@ -37,64 +44,40 @@
       <node id="validation_agent::분석_검증" label="분석 검증">
         <attvalues>
           <attvalue for="0" value="validation_agent" />
-          <attvalue for="1" value="12" />
+          <attvalue for="1" value="3" />
           <attvalue for="2" value="0" />
         </attvalues>
       </node>
       <node id="insight_agent::인사이트/액션_제안" label="인사이트/액션 제안">
         <attvalues>
           <attvalue for="0" value="insight_agent" />
-          <attvalue for="1" value="12" />
+          <attvalue for="1" value="3" />
           <attvalue for="2" value="0" />
-        </attvalues>
-      </node>
-      <node id="scenario_agent::프로모션/경쟁_대응_시나리오" label="프로모션/경쟁 대응 시나리오">
-        <attvalues>
-          <attvalue for="0" value="scenario_agent" />
-          <attvalue for="1" value="9" />
-          <attvalue for="2" value="0" />
-        </attvalues>
-      </node>
-      <node id="market_event_agent::d2c_사이트/프로모션_수집" label="D2C 사이트/프로모션 수집">
-        <attvalues>
-          <attvalue for="0" value="market_event_agent" />
-          <attvalue for="1" value="0" />
-          <attvalue for="2" value="3" />
         </attvalues>
       </node>
     </nodes>
     <edges>
-      <edge source="search_agent::rag_데이터검색" target="analysis_agent::d2c_kpi_분석" id="0" weight="12.0">
-        <attvalues>
-          <attvalue for="3" value="12" />
-        </attvalues>
-      </edge>
-      <edge source="analysis_agent::d2c_kpi_분석" target="scenario_agent::프로모션_시나리오" id="1" weight="3.0">
+      <edge source="market_event_agent::d2c_사이트/프로모션_수집" target="search_agent::rag_데이터검색" id="0" weight="-1.5">
         <attvalues>
           <attvalue for="3" value="3" />
         </attvalues>
       </edge>
-      <edge source="analysis_agent::d2c_kpi_분석" target="scenario_agent::프로모션/경쟁_대응_시나리오" id="2" weight="9.0">
-        <attvalues>
-          <attvalue for="3" value="9" />
-        </attvalues>
-      </edge>
-      <edge source="scenario_agent::프로모션_시나리오" target="validation_agent::분석_검증" id="3" weight="3.0">
+      <edge source="search_agent::rag_데이터검색" target="analysis_agent::d2c_kpi_분석" id="1" weight="3.0">
         <attvalues>
           <attvalue for="3" value="3" />
         </attvalues>
       </edge>
-      <edge source="validation_agent::분석_검증" target="insight_agent::인사이트/액션_제안" id="4" weight="12.0">
+      <edge source="analysis_agent::d2c_kpi_분석" target="scenario_agent::프로모션/경쟁_대응_시나리오" id="2" weight="3.0">
         <attvalues>
-          <attvalue for="3" value="12" />
+          <attvalue for="3" value="3" />
         </attvalues>
       </edge>
-      <edge source="scenario_agent::프로모션/경쟁_대응_시나리오" target="validation_agent::분석_검증" id="5" weight="9.0">
+      <edge source="scenario_agent::프로모션/경쟁_대응_시나리오" target="validation_agent::분석_검증" id="3" weight="3.0">
         <attvalues>
-          <attvalue for="3" value="9" />
+          <attvalue for="3" value="3" />
         </attvalues>
       </edge>
-      <edge source="market_event_agent::d2c_사이트/프로모션_수집" target="search_agent::rag_데이터검색" id="6" weight="-1.5">
+      <edge source="validation_agent::분석_검증" target="insight_agent::인사이트/액션_제안" id="4" weight="3.0">
         <attvalues>
           <attvalue for="3" value="3" />
         </attvalues>

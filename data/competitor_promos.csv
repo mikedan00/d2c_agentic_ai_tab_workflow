@@ -1,0 +1,11 @@
+date,competitor,product_category,price_index,promo_type,discount_rate,estimated_media_pressure
+2026-05-20,CompetitorA,wearable,0.98,coupon,0.08,medium
+2026-05-21,CompetitorA,wearable,0.98,coupon,0.08,medium
+2026-05-22,CompetitorA,wearable,0.95,flash_sale,0.12,high
+2026-05-23,CompetitorB,wearable,0.93,bundle,0.15,high
+2026-05-24,CompetitorB,wearable,0.94,bundle,0.14,high
+2026-05-25,CompetitorA,wearable,0.99,none,0.00,low
+2026-05-26,CompetitorA,wearable,1.00,none,0.00,low
+2026-05-27,CompetitorB,wearable,0.97,coupon,0.07,medium
+2026-05-28,CompetitorB,wearable,0.97,coupon,0.07,medium
+2026-05-29,CompetitorA,wearable,0.96,flash_sale,0.10,high

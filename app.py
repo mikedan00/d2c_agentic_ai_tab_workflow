@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from src.agents import AgentResult
+from src.agents import AgentResult, AnalysisContext
 from src.config import DATA_DIR, RUNTIME_DIR, settings
 from src.graph_memory import GraphMemory
 from src.orchestrator import D2CAgentOrchestrator
@@ -16,7 +16,7 @@ from src.report_generator import generate_ppt_report, generate_word_report
 
 st.set_page_config(page_title="D2C Agentic AI", layout="wide", page_icon="🧠")
 st.title("🧠 D2C Agentic AI Brain")
-st.caption("Gemma 4 LLM + RAG + Multi-Agent + Graph Memory Reinforcement + Report Automation")
+st.caption("Gemma 4 LLM + RAG + Multi-Agent + D2C Promotion Collector + Graph Memory + Report Automation")
 
 
 def _result_from_dict(d: dict[str, Any]) -> AgentResult:
@@ -26,6 +26,24 @@ def _result_from_dict(d: dict[str, Any]) -> AgentResult:
         evidence=d.get("evidence", []),
         data=d.get("data", {}),
         confidence=float(d.get("confidence", 0.0)),
+    )
+
+
+def _manual_urls_from_text(text: str) -> list[str]:
+    urls = []
+    for line in (text or "").replace(",", "\n").splitlines():
+        line = line.strip()
+        if line:
+            urls.append(line)
+    return urls
+
+
+def get_context() -> AnalysisContext:
+    return AnalysisContext(
+        company=st.session_state.get("company", "").strip(),
+        product=st.session_state.get("product", "").strip(),
+        manual_d2c_urls=_manual_urls_from_text(st.session_state.get("manual_d2c_urls", "")),
+        use_live_web=bool(st.session_state.get("use_live_web", True)),
     )
 
 
@@ -45,7 +63,7 @@ def get_paths() -> tuple[Path, Path]:
 
 def get_orchestrator() -> D2CAgentOrchestrator:
     sales_path, comp_path = get_paths()
-    return D2CAgentOrchestrator(sales_path=sales_path, competitor_path=comp_path)
+    return D2CAgentOrchestrator(sales_path=sales_path, competitor_path=comp_path, context=get_context())
 
 
 def render_stage_result(stage: dict[str, Any]) -> None:
@@ -67,10 +85,11 @@ def run_full_workflow() -> None:
     result = orchestrator.run(st.session_state["question"])
     st.session_state["full_result"] = result
     st.session_state["request_stage"] = result["stage_outputs"]["1_question_request"]
-    st.session_state["search_stage"] = result["stage_outputs"]["2_data_search"]
-    st.session_state["analysis_stage"] = result["stage_outputs"]["3_analysis_validation"]
-    st.session_state["insight_stage"] = result["stage_outputs"]["4_insight_actions"]
-    st.session_state["report_stage"] = result["stage_outputs"]["5_report_automation"]
+    st.session_state["market_stage"] = result["stage_outputs"]["2_market_event_collection"]
+    st.session_state["search_stage"] = result["stage_outputs"]["3_data_search"]
+    st.session_state["analysis_stage"] = result["stage_outputs"]["4_analysis_validation"]
+    st.session_state["insight_stage"] = result["stage_outputs"]["5_insight_actions"]
+    st.session_state["report_stage"] = result["stage_outputs"]["6_report_automation"]
 
 
 with st.sidebar:
@@ -78,22 +97,44 @@ with st.sidebar:
     st.write(f"Provider: `{settings.llm_provider}`")
     st.write(f"Model: `{settings.hf_model_id}`")
     st.info("HF_TOKEN이 없으면 Mock LLM으로 동작하지만 RAG/분석/보고서는 실행됩니다.")
+
+    st.subheader("🎯 분석 대상 입력")
+    st.text_input("회사명", value="", placeholder="예: 삼성전자, 애플, Apple", key="company")
+    st.text_input("제품명", value="", placeholder="예: Galaxy S, iPhone, TV", key="product")
+    st.text_area(
+        "수동 D2C URL 추가",
+        value="",
+        placeholder="예:\nhttps://www.samsung.com/sec/shop/\nhttps://www.apple.com/kr/shop",
+        height=90,
+        key="manual_d2c_urls",
+    )
+    st.checkbox("D2C 사이트/프로모션 웹 수집 사용", value=True, key="use_live_web")
+
+    st.subheader("📁 데이터 업로드")
+    st.caption("기본 CSV는 Demo Product A/B 익명 샘플입니다. 실제 회사/제품 분석은 사내 D2C CSV 업로드 후 수행하세요.")
     sales_uploader = st.file_uploader("D2C Sales CSV", type=["csv"], key="sales_csv")
     comp_uploader = st.file_uploader("Competitor Promo CSV", type=["csv"], key="comp_csv")
     if sales_uploader:
         st.session_state["uploaded_sales_bytes"] = sales_uploader.getvalue()
     if comp_uploader:
         st.session_state["uploaded_comp_bytes"] = comp_uploader.getvalue()
+
     if st.button("전체 워크플로우 실행", type="primary", use_container_width=True):
         run_full_workflow()
     if st.button("세션 결과 초기화", use_container_width=True):
-        for key in ["request_stage", "search_stage", "analysis_stage", "insight_stage", "report_stage", "full_result"]:
+        for key in ["request_stage", "market_stage", "search_stage", "analysis_stage", "insight_stage", "report_stage", "full_result"]:
             st.session_state.pop(key, None)
         st.rerun()
 
 sales_path, comp_path = get_paths()
 sales = pd.read_csv(sales_path)
 sales["date"] = pd.to_datetime(sales["date"])
+
+st.warning(
+    "기본 제공 데이터는 특정 실회사/실제품 매출이 아닌 Demo Product A/B 익명 샘플입니다. "
+    "회사명/제품명을 입력해도 실제 성과 수치는 업로드한 CSV에 해당 제품명이 있을 때만 실제 제품 기준으로 계산됩니다.",
+    icon="⚠️",
+)
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Revenue", f"{sales['revenue'].sum():,.0f}원")
@@ -111,16 +152,27 @@ st.session_state.setdefault(
     "최근 D2C 매출과 ROAS를 분석하고 경쟁사 프로모션을 고려한 다음 주 액션을 제안해줘",
 )
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
     "1. 질문/요청",
-    "2. 데이터검색",
-    "3. 분석/검증",
-    "4. 인사이트/액션 제안",
-    "5. 보고서 자동화",
+    "2. D2C 사이트/프로모션 수집",
+    "3. 데이터검색",
+    "4. 분석/검증",
+    "5. 인사이트/액션 제안",
+    "6. 보고서 자동화",
 ])
 
 with tab1:
     st.subheader("1. 질문/요청 : 자연어로 질문")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.text_input("회사명", value=st.session_state.get("company", ""), key="company_tab")
+    with c2:
+        st.text_input("제품명", value=st.session_state.get("product", ""), key="product_tab")
+    if st.session_state.get("company_tab") != st.session_state.get("company"):
+        st.session_state["company"] = st.session_state.get("company_tab", "")
+    if st.session_state.get("product_tab") != st.session_state.get("product"):
+        st.session_state["product"] = st.session_state.get("product_tab", "")
+
     st.session_state["question"] = st.text_area(
         "분석하고 싶은 D2C 비즈니스 질문을 입력하세요.",
         value=st.session_state["question"],
@@ -135,6 +187,9 @@ with tab1:
         st.caption("질문을 업무 단위로 분해하고, 그래프 메모리에서 추천 흐름을 조회합니다.")
     if "request_stage" in st.session_state:
         req = st.session_state["request_stage"]
+        st.info(req.get("demo_data_notice", ""))
+        st.markdown("**분석 대상**")
+        st.json(req.get("context", {}))
         st.markdown("**분해된 업무 흐름**")
         for i, step in enumerate(req["workflow_steps"], start=1):
             st.markdown(f"{i}. {step}")
@@ -142,7 +197,33 @@ with tab1:
         st.json(req.get("recommended_next_from_memory", []))
 
 with tab2:
-    st.subheader("2. 데이터검색 : RAG 기반 데이터 탐색")
+    st.subheader("2. D2C 사이트/프로모션 수집")
+    st.markdown(
+        "사용자가 입력한 회사명과 제품명을 바탕으로 공식 D2C 후보 사이트를 추정하고, "
+        "프로모션/할인/쿠폰/이벤트/보상판매/런칭 등의 키워드를 수집합니다."
+    )
+    st.caption("운영 배포에서는 사내 크롤러 정책, 승인된 Search API, robots 정책을 반영하는 방식으로 교체하는 것이 안전합니다.")
+    if st.button("D2C 사이트/프로모션 수집 실행", type="primary"):
+        orchestrator = get_orchestrator()
+        st.session_state["market_stage"] = orchestrator.step_market_events()
+    if "market_stage" in st.session_state:
+        render_stage_result(st.session_state["market_stage"])
+        data = st.session_state["market_stage"].get("result", {}).get("data", {})
+        findings = data.get("findings", [])
+        if findings:
+            rows = []
+            for f in findings:
+                rows.append({
+                    "url": f.get("url"),
+                    "status": f.get("status"),
+                    "title": f.get("title"),
+                    "matched_keywords": ", ".join(f.get("matched_keywords", [])[:8]),
+                    "snippet": " | ".join(f.get("snippets", [])[:2]),
+                })
+            st.dataframe(pd.DataFrame(rows), use_container_width=True)
+
+with tab3:
+    st.subheader("3. 데이터검색 : RAG 기반 데이터 탐색")
     fig = px.line(sales, x="date", y="revenue", color="product", markers=True, title="Product Revenue Trend")
     st.plotly_chart(fig, use_container_width=True)
     if st.button("RAG 검색 실행", type="primary"):
@@ -153,17 +234,20 @@ with tab2:
     if "search_stage" in st.session_state:
         render_stage_result(st.session_state["search_stage"])
 
-with tab3:
-    st.subheader("3. 분석/검증 : 멀티 Agent 분석 및 검증")
-    st.markdown("분석 Agent가 KPI/원인을 계산하고, 예측 Agent가 프로모션 시나리오를 만들며, 검증 Agent가 근거와 신뢰도를 점검합니다.")
+with tab4:
+    st.subheader("4. 분석/검증 : 멀티 Agent 분석 및 검증")
+    st.markdown("시장 이벤트 Agent, 검색 Agent, KPI 분석 Agent, 시나리오 Agent, 검증 Agent가 협업합니다.")
     if st.button("분석/검증 실행", type="primary"):
         orchestrator = get_orchestrator()
         prior: list[AgentResult] = []
+        if "market_stage" not in st.session_state:
+            st.session_state["market_stage"] = orchestrator.step_market_events()
         if "search_stage" not in st.session_state:
             st.session_state["search_stage"] = orchestrator.step_search(st.session_state["question"])
-        search_result = st.session_state["search_stage"].get("result")
-        if search_result:
-            prior.append(_result_from_dict(search_result))
+        for key in ["market_stage", "search_stage"]:
+            result = st.session_state[key].get("result")
+            if result:
+                prior.append(_result_from_dict(result))
         st.session_state["analysis_stage"] = orchestrator.step_analysis_validation(st.session_state["question"], prior)
     if "analysis_stage" in st.session_state:
         stage = st.session_state["analysis_stage"]
@@ -175,27 +259,29 @@ with tab3:
                 st.write(rd.get("summary"))
                 st.json(rd.get("data", {}))
 
-with tab4:
-    st.subheader("4. 인사이트/액션 제안 : 핵심 인사이트 및 개선안 도출")
+with tab5:
+    st.subheader("5. 인사이트/액션 제안 : 핵심 인사이트 및 개선안 도출")
     if st.button("인사이트/액션 생성", type="primary"):
         orchestrator = get_orchestrator()
-        prior: list[AgentResult] = []
         if "analysis_stage" not in st.session_state:
+            if "market_stage" not in st.session_state:
+                st.session_state["market_stage"] = orchestrator.step_market_events()
             if "search_stage" not in st.session_state:
                 st.session_state["search_stage"] = orchestrator.step_search(st.session_state["question"])
-            search_prior = [_result_from_dict(st.session_state["search_stage"]["result"])]
-            st.session_state["analysis_stage"] = orchestrator.step_analysis_validation(st.session_state["question"], search_prior)
+            prior = [_result_from_dict(st.session_state["market_stage"]["result"]), _result_from_dict(st.session_state["search_stage"]["result"])]
+            st.session_state["analysis_stage"] = orchestrator.step_analysis_validation(st.session_state["question"], prior)
+        prior_results: list[AgentResult] = []
         for r in st.session_state["analysis_stage"].get("agent_results", []):
-            prior.append(_result_from_dict(r) if isinstance(r, dict) else r)
-        st.session_state["insight_stage"] = orchestrator.step_insight(st.session_state["question"], prior)
+            prior_results.append(_result_from_dict(r) if isinstance(r, dict) else r)
+        st.session_state["insight_stage"] = orchestrator.step_insight(st.session_state["question"], prior_results)
     if "insight_stage" in st.session_state:
         render_stage_result(st.session_state["insight_stage"])
         st.markdown("**추천 액션 아이템**")
         for a in st.session_state["insight_stage"].get("actions", []):
             st.markdown(f"- {a}")
 
-with tab5:
-    st.subheader("5. 보고서 자동화 : 템플릿 기반 리포트 생성")
+with tab6:
+    st.subheader("6. 보고서 자동화 : 템플릿 기반 리포트 생성")
     st.markdown("Word, PPT, 그래프 메모리 파일을 생성하고 다운로드합니다.")
     if st.button("보고서 생성", type="primary"):
         run_full_workflow()
@@ -219,4 +305,4 @@ with tab5:
         with st.expander("최종 실행 결과 JSON"):
             st.code(json.dumps(result, ensure_ascii=False, indent=2), language="json")
     else:
-        st.info("보고서 생성을 누르면 1~4단계를 자동 실행한 뒤 파일을 생성합니다.")
+        st.info("보고서 생성을 누르면 1~5단계를 자동 실행한 뒤 파일을 생성합니다.")

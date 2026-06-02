@@ -36,6 +36,8 @@ class Settings:
     hf_model_id: str = _get_secret("HF_MODEL_ID", "google/gemma-4-26B-A4B-it")
     hf_router_url: str = _get_secret("HF_ROUTER_URL", "https://router.huggingface.co/v1/chat/completions")
     app_mode: str = _get_secret("APP_MODE", "demo")
+    web_collection_timeout: int = int(_get_secret("WEB_COLLECTION_TIMEOUT", "10") or "10")
+    max_promo_pages: int = int(_get_secret("MAX_PROMO_PAGES", "8") or "8")
 
 
 settings = Settings()

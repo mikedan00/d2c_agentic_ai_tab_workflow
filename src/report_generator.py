@@ -14,6 +14,11 @@ def generate_word_report(result: dict[str, Any], path: Path | None = None) -> Pa
     doc = Document()
     doc.add_heading("D2C Agentic AI 성과 분석 보고서", level=1)
     doc.add_paragraph(f"질문: {result['question']}")
+    ctx = result.get("context", {})
+    if ctx:
+        doc.add_paragraph(f"분석 대상: 회사={ctx.get('company', '') or '미지정'} / 제품={ctx.get('product', '') or '미지정'}")
+    if result.get("demo_data_notice"):
+        doc.add_paragraph("주의: " + result["demo_data_notice"])
     doc.add_heading("최종 답변", level=2)
     doc.add_paragraph(result["final_answer"])
     doc.add_heading("실행 액션", level=2)
@@ -33,7 +38,8 @@ def generate_ppt_report(result: dict[str, Any], path: Path | None = None) -> Pat
     prs = Presentation()
     title_slide = prs.slides.add_slide(prs.slide_layouts[0])
     title_slide.shapes.title.text = "D2C Agentic AI 분석 보고서"
-    title_slide.placeholders[1].text = result["question"]
+    ctx = result.get("context", {})
+    title_slide.placeholders[1].text = result["question"] + (f"\n회사: {ctx.get('company', '') or '미지정'} / 제품: {ctx.get('product', '') or '미지정'}" if ctx else "")
 
     slide = prs.slides.add_slide(prs.slide_layouts[1])
     slide.shapes.title.text = "핵심 인사이트"
